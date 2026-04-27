@@ -1,0 +1,26 @@
+version: "1"
+
+services:
+  doc_compare:
+    image: 192.168.100.15:15000/repository/doc_compare:4
+    hostname: doc_compare
+    container_name: 'atw-doc-compare'
+    volumes:
+      - ./logs:/app/logs
+      - ./config:/app/config
+      - ./uploads:/app/uploads
+      - ./exports:/app/exports
+      - ./outputs:/app/outputs
+    ports:
+      - "15054:5000"
+    networks:
+      - wechat
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "200m"
+        max-file: "3"
+    restart: always
+    
+networks:
+  wechat:

@@ -1,0 +1,54 @@
+{
+  "active_model": "SELFTEST_MODEL",
+  "active_version": "v20260416",
+  "documents": [
+    {
+      "model": "SELFTEST_MODEL",
+      "version": "v20260416",
+      "source_file": "",
+      "synced_at": "2026-04-16 00:51:54",
+      "updated_at": "2026-04-16 00:51:54",
+      "items": [
+        {
+          "id": 1,
+          "content": "????: 220V",
+          "tech_item": "????",
+          "requirement": "220V"
+        },
+        {
+          "id": 2,
+          "content": "????: IP65",
+          "tech_item": "????",
+          "requirement": "IP65"
+        }
+      ]
+    },
+    {
+      "model": "默认机型",
+      "version": "v1",
+      "source_file": "",
+      "synced_at": "2026-04-16 00:51:54",
+      "updated_at": "2026-04-16 00:51:54",
+      "items": [
+        {
+          "id": 1,
+          "content": "设备需支持220V交流电输入",
+          "tech_item": "",
+          "requirement": "设备需支持220V交流电输入"
+        },
+        {
+          "id": 2,
+          "content": "防护等级需达到IP65",
+          "tech_item": "",
+          "requirement": "防护等级需达到IP65"
+        },
+        {
+          "id": 3,
+          "content": "工作温度范围-10℃~60℃",
+          "tech_item": "",
+          "requirement": "工作温度范围-10℃~60℃"
+        }
+      ]
+    }
+  ]
+}
