@@ -138,7 +138,11 @@ def sanitize_upload_filename(filename):
 
 
 def get_upload_target_folder():
-    return SHARED_UPLOAD_FOLDER if ENABLE_UPLOAD_DECRYPT else UPLOAD_FOLDER
+    return UPLOAD_FOLDER
+
+
+def get_shared_upload_filepath(filename):
+    return os.path.join(SHARED_UPLOAD_FOLDER, filename)
 
 
 def build_decrypt_service_path(filename):
@@ -2142,15 +2146,17 @@ def upload_file():
         filename = f"{uuid.uuid4()}_{original_filename}"
         target_folder = get_upload_target_folder()
         os.makedirs(target_folder, exist_ok=True)
-        filepath = os.path.join(target_folder, filename)
+        local_filepath = os.path.join(target_folder, filename)
+        shared_filepath = ""
+        filepath = local_filepath
         print(f"保存路径: {filepath}")
         
-        file.save(filepath)
+        file.save(local_filepath)
         print("文件保存成功")
 
         # 检查文件是否存在
-        if os.path.exists(filepath):
-            print(f"文件已存在，大小: {os.path.getsize(filepath)} 字节")
+        if os.path.exists(local_filepath):
+            print(f"文件已存在，大小: {os.path.getsize(local_filepath)} 字节")
         else:
             print("文件保存失败，文件不存在")
             return jsonify({"success": False, "error": "文件保存失败"})
@@ -2163,6 +2169,11 @@ def upload_file():
         }
         if ENABLE_UPLOAD_DECRYPT:
             try:
+                os.makedirs(SHARED_UPLOAD_FOLDER, exist_ok=True)
+                shared_filepath = get_shared_upload_filepath(filename)
+                shutil.copy2(local_filepath, shared_filepath)
+                filepath = shared_filepath
+                print(f"文件已复制到共享目录: {shared_filepath}")
                 decrypt_result = decrypt_uploaded_file(filename)
                 decrypt_info.update(decrypt_result)
             except Exception as decrypt_error:
@@ -2173,6 +2184,8 @@ def upload_file():
                     "filename": file.filename,
                     "saved_filename": filename,
                     "filepath": filepath,
+                    "local_filepath": local_filepath,
+                    "shared_filepath": shared_filepath,
                     "decrypt_enabled": True,
                     "decrypt_service_path": build_decrypt_service_path(filename)
                 })
@@ -2181,6 +2194,8 @@ def upload_file():
             uploaded_files[file_type].append({
                 'filename': file.filename,
                 'filepath': filepath,
+                'local_filepath': local_filepath,
+                'shared_filepath': shared_filepath,
                 'saved_filename': filename,
                 'decrypt_enabled': ENABLE_UPLOAD_DECRYPT,
                 'decrypt_service_path': decrypt_info.get("decrypt_service_path", ""),
@@ -2193,6 +2208,8 @@ def upload_file():
             "filename": file.filename,
             "saved_filename": filename,
             "filepath": filepath,
+            "local_filepath": local_filepath,
+            "shared_filepath": shared_filepath,
             "decrypt_enabled": ENABLE_UPLOAD_DECRYPT,
             "decrypt_service_path": decrypt_info.get("decrypt_service_path", ""),
             "decrypt_response": decrypt_info.get("decrypt_response", "")
