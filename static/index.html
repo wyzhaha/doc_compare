@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智能文档比对系统</title>
+  <link href="/static/vendor/element-plus/index.css" rel="stylesheet">
+  <script src="/static/vendor/vue/vue.global.js"></script>
+  <script src="/static/vendor/element-plus/index.full.js"></script>
+  <style>
+    body{margin:0;font-family:"Microsoft YaHei",Arial,sans-serif;background:#f3f6fb;color:#1f2937}
+    .header{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;padding:18px 0}
+    .inner,.container{width:min(1240px,calc(100vw - 32px));margin:0 auto}
+    .header h1{margin:0;font-size:26px}.header p{margin:8px 0 0;font-size:14px;opacity:.9}
+    .container{padding:22px 0 30px}.el-tabs{background:#fff;border-radius:14px;box-shadow:0 12px 36px rgba(15,23,42,.08);overflow:hidden}
+    .el-tabs__content{padding:22px}.card{border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin-bottom:16px;background:#fff}
+    .card h3,.card h4{margin:0 0 12px;font-size:16px}.row,.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+    .toolbar{margin-bottom:14px}.meta{padding:12px 14px;background:#f8fbff;border:1px solid #dbeafe;border-radius:10px;margin-bottom:14px}
+    .files{margin-top:12px;border-top:1px solid #eef2f7}.file{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #eef2f7}
+    .file:last-child{border-bottom:none}.name{font-weight:600;word-break:break-all}.sub,.muted,.tip{font-size:12px;color:#6b7280}.tip{margin-top:8px}
+    .shared{padding:14px;border:1px dashed #60a5fa;border-radius:12px;background:#f8fbff}.history{display:grid;gap:12px}.history-item{border:1px solid #e5e7eb;border-radius:12px;padding:14px}
+    .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:14px}.metric{border:1px solid #e5e7eb;border-radius:8px;padding:12px;background:#f9fafb}.metric strong{display:block;font-size:22px}.metric span{font-size:12px;color:#6b7280}
+    @media (max-width:768px){.el-tabs__content{padding:16px}.file{flex-direction:column;align-items:flex-start}.header h1{font-size:22px}}
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="inner">
+      <h1>智能文档比对系统</h1>
+      <p>支持标准文档上传、同步到机型/版本标准库、版本管理与比对。</p>
+    </div>
+  </div>
+  <div class="container" id="app">
+    <el-tabs v-model="activeTab">
+      <el-tab-pane label="文档上传" name="upload">
+        <div class="card">
+          <h3>新需求文档上传</h3>
+          <el-upload action="/api/upload" :data="{ type: 'new' }" :on-success="handleNewDocUpload" :on-error="handleUploadError" :auto-upload="false" ref="newDocUploadRef">
+            <template #trigger><el-button type="primary">选择文件</el-button></template>
+            <el-button type="success" @click="submitNewDocUpload">上传</el-button>
+            <template #tip><div class="tip">支持 .docx、.pdf、.txt</div></template>
+          </el-upload>
+          <div class="files" v-if="newDocs.length">
+            <div class="file" v-for="(doc,index) in newDocs" :key="index">
+              <div>
+                <div class="name">{{ doc.filename }}</div>
+                <div class="sub">{{ doc.filepath }}</div>
+              </div>
+              <el-button type="primary" size="small" @click="selectNewDoc(doc)">选择用于比对</el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>标准文档上传并同步到标准库</h3>
+          <div class="toolbar">
+            <el-input v-model="currentStandardModel" placeholder="机型，如 X1000" style="width:220px;"></el-input>
+            <el-input v-model="currentStandardVersion" placeholder="版本，如 V1.0" style="width:220px;"></el-input>
+            <span class="muted">上传或解密后会自动写入当前机型/版本。</span>
+          </div>
+          <el-upload action="/api/upload" :data="{ type: 'standard' }" :on-success="handleStandardDocUpload" :on-error="handleUploadError" :auto-upload="false" ref="standardDocUploadRef">
+            <template #trigger><el-button type="primary">选择文件</el-button></template>
+            <el-button type="success" @click="submitStandardDocUpload">上传并同步</el-button>
+            <template #tip><div class="tip">支持 .xlsx、.xls、.txt</div></template>
+          </el-upload>
+          <div class="files" v-if="standardDocs.length">
+            <div class="file" v-for="(doc,index) in standardDocs" :key="index">
+              <div>
+                <div class="name">{{ doc.filename }}</div>
+                <div class="sub">{{ doc.filepath }}</div>
+              </div>
+              <el-button type="primary" size="small" @click="selectStandardDoc(doc)">选择用于比对</el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="shared">
+          <h4>共享目录文件解密</h4>
+          <div class="row">
+            <el-input v-model="newDocSharedPath" placeholder="新需求文档共享路径，如 /home/cutserve/shared/fastgpt/需求.docx"></el-input>
+            <el-button type="primary" @click="decryptNewDocFromSharedDir">解密并加载</el-button>
+          </div>
+          <div class="row" style="margin-top:12px;">
+            <el-input v-model="standardDocSharedPath" placeholder="标准文档共享路径，如 /home/cutserve/shared/fastgpt/标准.xlsx"></el-input>
+            <el-button type="primary" @click="decryptStandardDocFromSharedDir">解密并同步</el-button>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="文档比对" name="compare">
+        <div class="card">
+          <h3>比对参数</h3>
+          <div class="toolbar">
+            <el-tag type="primary">标准版本：{{ currentStandardModel || '未选择' }} / {{ currentStandardVersion || '未选择' }}</el-tag>
+            <el-tag type="success" v-if="selectedNewDoc">需求文档：{{ selectedNewDoc.filename }}</el-tag>
+            <el-tag type="info" v-if="selectedStandardDoc">标准源文件：{{ selectedStandardDoc.filename }}</el-tag>
+          </div>
+          <div class="tip">相似度阈值</div>
+          <el-slider v-model="params.similarity_threshold" :min="0" :max="1" :step="0.1"></el-slider>
+          <div class="tip">忠于原文</div>
+          <el-slider v-model="params.loyalty_to_original" :min="0" :max="1" :step="0.1"></el-slider>
+          <div class="tip">输出粒度</div>
+          <el-select v-model="params.output_granularity" style="width:220px;">
+            <el-option label="细粒度" value="细粒度"></el-option>
+            <el-option label="中粒度" value="中粒度"></el-option>
+            <el-option label="粗粒度" value="粗粒度"></el-option>
+          </el-select>
+          <div class="toolbar" style="margin-top:16px;">
+            <el-button type="primary" :loading="comparing" @click="startCompare">开始比对</el-button>
+            <el-button @click="saveParams">保存参数</el-button>
+            <el-button @click="resetParams">重置参数</el-button>
+          </div>
+        </div>
+
+        <div class="card" v-if="comparisonResult.length">
+          <div class="toolbar">
+            <el-input v-model="searchKeyword" placeholder="按需求项内容搜索" style="width:320px;"></el-input>
+            <el-button @click="exportResult('xlsx')">导出 XLSX</el-button>
+            <el-button @click="exportResult('json')">导出 JSON</el-button>
+            <el-button v-if="annotatedDocDownload" type="success" @click="downloadAnnotatedDoc">下载标注文档</el-button>
+          </div>
+          <el-table :data="filteredResult" stripe>
+            <el-table-column prop="序号" label="序号" width="80"></el-table-column>
+            <el-table-column prop="需求项内容" label="需求项内容" min-width="260"></el-table-column>
+            <el-table-column prop="判断结果" label="判断结果" width="110"></el-table-column>
+            <el-table-column prop="备注" label="备注" min-width="220"></el-table-column>
+            <el-table-column prop="标准文档对应内容" label="标准文档对应内容" min-width="260"></el-table-column>
+            <el-table-column prop="新需求文档具体内容" label="新需求文档具体内容" min-width="260"></el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="原文比对" name="originalDiff">
+        <div class="card">
+          <h3>上传两个相似文档</h3>
+          <div class="row">
+            <el-upload action="/api/upload" :data="{ type: 'original_diff' }" :on-success="handleDiffDocAUpload" :on-error="handleUploadError" :auto-upload="false" ref="diffDocAUploadRef">
+              <template #trigger><el-button type="primary">选择文档 A</el-button></template>
+              <el-button type="success" @click="submitDiffDocAUpload">上传 A</el-button>
+              <template #tip><div class="tip">支持 .docx、.xlsx、.xls、.pdf</div></template>
+            </el-upload>
+            <el-upload action="/api/upload" :data="{ type: 'original_diff' }" :on-success="handleDiffDocBUpload" :on-error="handleUploadError" :auto-upload="false" ref="diffDocBUploadRef">
+              <template #trigger><el-button type="primary">选择文档 B</el-button></template>
+              <el-button type="success" @click="submitDiffDocBUpload">上传 B</el-button>
+              <template #tip><div class="tip">支持 .docx、.xlsx、.xls、.pdf</div></template>
+            </el-upload>
+          </div>
+          <div class="files" v-if="diffDocA || diffDocB">
+            <div class="file" v-if="diffDocA">
+              <div><div class="name">A：{{ diffDocA.filename }}</div><div class="sub">{{ diffDocA.filepath }}</div></div>
+            </div>
+            <div class="file" v-if="diffDocB">
+              <div><div class="name">B：{{ diffDocB.filename }}</div><div class="sub">{{ diffDocB.filepath }}</div></div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:16px;">
+            <el-input v-model="diffDocASharedPath" placeholder="文档 A 共享路径，如 /mnt/shared/yst/fastgpt/httq/A.xlsx"></el-input>
+            <el-button @click="decryptDiffDocFromSharedDir('A')">解密并加载 A</el-button>
+            <el-input v-model="diffDocBSharedPath" placeholder="文档 B 共享路径，如 /mnt/shared/yst/fastgpt/httq/B.xlsx"></el-input>
+            <el-button @click="decryptDiffDocFromSharedDir('B')">解密并加载 B</el-button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>比对选项</h3>
+          <div class="toolbar">
+            <el-switch v-model="originalDiffOptions.ignore_whitespace" active-text="忽略空白"></el-switch>
+            <el-switch v-model="originalDiffOptions.ignore_punctuation" active-text="忽略标点"></el-switch>
+            <el-switch v-model="originalDiffOptions.compare_excel_formula" active-text="比对公式"></el-switch>
+            <el-switch v-model="originalDiffOptions.include_unchanged" active-text="显示未变化项"></el-switch>
+          </div>
+          <div class="tip">修改项匹配阈值</div>
+          <el-slider v-model="originalDiffOptions.modified_similarity_threshold" :min="0.1" :max="0.95" :step="0.05"></el-slider>
+          <div class="toolbar" style="margin-top:16px;">
+            <el-button type="primary" :loading="originalDiffing" @click="startOriginalDiff">开始原文比对</el-button>
+          </div>
+        </div>
+
+        <div class="card" v-if="originalDiffResult">
+          <div class="metrics">
+            <div class="metric"><strong>{{ originalDiffResult.summary?.modified || 0 }}</strong><span>修改</span></div>
+            <div class="metric"><strong>{{ originalDiffResult.summary?.added || 0 }}</strong><span>新增</span></div>
+            <div class="metric"><strong>{{ originalDiffResult.summary?.deleted || 0 }}</strong><span>删除</span></div>
+            <div class="metric"><strong>{{ originalDiffResult.summary?.unchanged || 0 }}</strong><span>未变化</span></div>
+          </div>
+          <div class="toolbar">
+            <el-input v-model="originalDiffSearch" placeholder="搜索位置或原文" style="width:320px;"></el-input>
+            <el-button @click="downloadOriginalDiff('xlsx')">下载 XLSX</el-button>
+            <el-button @click="downloadOriginalDiff('html')">下载 HTML</el-button>
+            <el-button @click="downloadOriginalDiff('json')">下载 JSON</el-button>
+          </div>
+          <el-table :data="filteredOriginalDiffs" stripe>
+            <el-table-column prop="type" label="类型" width="100"></el-table-column>
+            <el-table-column prop="left_location" label="文档A位置" min-width="180"></el-table-column>
+            <el-table-column prop="right_location" label="文档B位置" min-width="180"></el-table-column>
+            <el-table-column prop="similarity" label="相似度" width="100"></el-table-column>
+            <el-table-column prop="left_text" label="文档A原文" min-width="280"></el-table-column>
+            <el-table-column prop="right_text" label="文档B原文" min-width="280"></el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="标准文档管理" name="standard">
+        <div class="meta">
+          <div class="toolbar">
+            <el-input v-model="currentStandardModel" placeholder="机型，如 X1000" style="width:220px;"></el-input>
+            <el-input v-model="currentStandardVersion" placeholder="版本，如 V1.0" style="width:220px;"></el-input>
+            <el-button @click="loadStandardDoc">加载版本</el-button>
+            <el-button type="primary" @click="addStandardItem">新增行</el-button>
+            <el-button type="danger" @click="deleteSelectedItems">删除选中</el-button>
+            <el-button type="success" @click="saveStandardDoc">保存当前版本</el-button>
+            <el-button @click="resetStandardDoc">重置</el-button>
+          </div>
+          <div class="row">
+            <el-tag type="primary">当前机型：{{ currentStandardModel || '未设置' }}</el-tag>
+            <el-tag type="success">当前版本：{{ currentStandardVersion || '未设置' }}</el-tag>
+            <el-tag type="info">条目数：{{ standardDoc.length }}</el-tag>
+          </div>
+          <div class="tip" style="margin-top:8px;">
+            来源文件：{{ standardDocMeta.source_file || '手工维护' }}<br>
+            最近同步：{{ standardDocMeta.synced_at || '暂无' }}<br>
+            最近更新：{{ standardDocMeta.updated_at || '暂无' }}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>标准库版本列表</h3>
+          <el-table :data="standardLibrary" stripe>
+            <el-table-column prop="model" label="机型" width="180"></el-table-column>
+            <el-table-column prop="version" label="版本" width="160"></el-table-column>
+            <el-table-column prop="item_count" label="条目数" width="100"></el-table-column>
+            <el-table-column prop="updated_at" label="最近更新" width="180"></el-table-column>
+            <el-table-column prop="source_file" label="来源文件" min-width="240"></el-table-column>
+            <el-table-column label="操作" width="120">
+              <template #default="scope"><el-button size="small" type="primary" @click="useStandardLibraryDoc(scope.row)">加载</el-button></template>
+            </el-table-column>
+          </el-table>
+          <el-table ref="standardTable" :data="standardDoc" stripe style="margin-top:16px;" @selection-change="handleSelectionChange">
+            <el-table-column type="selection" width="55"></el-table-column>
+            <el-table-column prop="id" label="序号" width="80"></el-table-column>
+            <el-table-column prop="content" label="标准需求项内容" min-width="420">
+              <template #default="scope"><el-input v-model="scope.row.content" placeholder="请输入标准需求项内容"></el-input></template>
+            </el-table-column>
+          </el-table>
+          <div class="tip" v-if="standardDocUpdated">当前版本已修改，保存后会写入当前机型/版本。</div>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="操作历史" name="history">
+        <div class="history">
+          <div class="history-item" v-for="item in history" :key="item.id">
+            <div class="row" style="justify-content:space-between;">
+              <strong>{{ item.action }}</strong>
+              <span class="muted">{{ item.time }}</span>
+            </div>
+            <div style="margin-top:8px;">{{ item.document_name }}</div>
+            <div class="tip">结果：{{ item.result }}</div>
+          </div>
+          <div class="muted" v-if="!history.length">暂无操作历史。</div>
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+  <script>
+    const { createApp, ref, computed, onMounted } = Vue;
+    const { ElMessage } = ElementPlus;
+    createApp({
+      setup() {
+        const activeTab = ref('upload');
+        const newDocs = ref([]);
+        const standardDocs = ref([]);
+        const selectedNewDoc = ref(null);
+        const selectedStandardDoc = ref(null);
+        const standardDoc = ref([]);
+        const standardLibrary = ref([]);
+        const currentStandardModel = ref('');
+        const currentStandardVersion = ref('');
+        const standardDocMeta = ref({ source_file: '', synced_at: '', updated_at: '' });
+        const params = ref({ similarity_threshold: 0.8, output_granularity: '细粒度', loyalty_to_original: 0.9 });
+        const comparing = ref(false);
+        const comparisonResult = ref([]);
+        const annotatedDocDownload = ref('');
+        const annotatedDocFilename = ref('');
+        const searchKeyword = ref('');
+        const standardDocUpdated = ref(false);
+        const history = ref([]);
+        const selectedItems = ref([]);
+        const newDocSharedPath = ref('');
+        const standardDocSharedPath = ref('');
+        const newDocUploadRef = ref(null);
+        const standardDocUploadRef = ref(null);
+        const diffDocAUploadRef = ref(null);
+        const diffDocBUploadRef = ref(null);
+        const diffDocA = ref(null);
+        const diffDocB = ref(null);
+        const diffDocASharedPath = ref('');
+        const diffDocBSharedPath = ref('');
+        const originalDiffing = ref(false);
+        const originalDiffResult = ref(null);
+        const originalDiffSearch = ref('');
+        const originalDiffOptions = ref({
+          ignore_whitespace: true,
+          ignore_punctuation: false,
+          compare_excel_formula: true,
+          include_unchanged: false,
+          modified_similarity_threshold: 0.55
+        });
+        const filteredResult = computed(() => {
+          const keyword = searchKeyword.value.trim();
+          if (!keyword) return comparisonResult.value;
+          return comparisonResult.value.filter(item => String(item['需求项内容'] || '').includes(keyword));
+        });
+        const filteredOriginalDiffs = computed(() => {
+          const diffs = originalDiffResult.value?.diffs || [];
+          const keyword = originalDiffSearch.value.trim();
+          if (!keyword) return diffs;
+          return diffs.filter(item => [
+            item.type,
+            item.left_location,
+            item.right_location,
+            item.left_text,
+            item.right_text
+          ].some(value => String(value || '').includes(keyword)));
+        });
+
+        const fetchJson = async (url, options = {}) => {
+          const response = await fetch(url, options);
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data.success === false) throw new Error(data.error || '请求失败');
+          return data;
+        };
+
+        const normalizeStandardItems = (items = []) => items
+          .map((item, index) => ({
+            id: index + 1,
+            content: String(item.content || '').trim(),
+            tech_item: item.tech_item || '',
+            requirement: item.requirement || ''
+          }))
+          .filter(item => item.content);
+
+        const ensureStandardTarget = () => {
+          if (!currentStandardModel.value.trim()) currentStandardModel.value = '默认机型';
+          if (!currentStandardVersion.value.trim()) currentStandardVersion.value = 'v1';
+        };
+
+        const applyStandardDocPayload = (payload = {}) => {
+          const items = payload.items || payload.current_items || [];
+          standardDoc.value = normalizeStandardItems(items);
+          standardLibrary.value = payload.documents || standardLibrary.value;
+          currentStandardModel.value = payload.model || payload.active_model || currentStandardModel.value || '默认机型';
+          currentStandardVersion.value = payload.version || payload.active_version || currentStandardVersion.value || 'v1';
+          standardDocMeta.value = {
+            source_file: payload.source_file || payload.current_document?.source_file || '',
+            synced_at: payload.synced_at || payload.current_document?.synced_at || '',
+            updated_at: payload.updated_at || payload.current_document?.updated_at || ''
+          };
+          if (standardDocMeta.value.source_file) {
+            selectedStandardDoc.value = {
+              filename: standardDocMeta.value.source_file.split(/[\\/]/).pop(),
+              filepath: standardDocMeta.value.source_file,
+              status: 'success'
+            };
+          }
+          standardDocUpdated.value = false;
+          selectedItems.value = [];
+        };
+
+        const loadStandardLibrary = async () => {
+          const data = await fetchJson('/api/standard-library');
+          applyStandardDocPayload({
+            active_model: data.active_model,
+            active_version: data.active_version,
+            current_items: data.current_items,
+            current_document: data.current_document,
+            documents: data.documents
+          });
+        };
+
+        const loadStandardDoc = async () => {
+          ensureStandardTarget();
+          const query = new URLSearchParams({
+            model: currentStandardModel.value.trim(),
+            version: currentStandardVersion.value.trim(),
+            include_meta: '1'
+          });
+          const data = await fetchJson(`/api/standard-doc?${query.toString()}`);
+          applyStandardDocPayload(data);
+        };
+
+        const loadParams = async () => {
+          const data = await fetchJson('/api/params');
+          params.value = {
+            similarity_threshold: data.similarity_threshold ?? 0.8,
+            output_granularity: data.output_granularity || '细粒度',
+            loyalty_to_original: data.loyalty_to_original ?? 0.9
+          };
+        };
+
+        const loadHistory = async () => {
+          history.value = await fetchJson('/api/history');
+        };
+
+        const handleNewDocUpload = response => {
+          if (!response.success) {
+            ElMessage.error(response.error || '新需求文档上传失败');
+            return;
+          }
+          const doc = { filename: response.filename, filepath: response.filepath, status: 'success' };
+          newDocs.value.push(doc);
+          selectedNewDoc.value = doc;
+          ElMessage.success('新需求文档上传成功');
+        };
+
+        const syncStandardDoc = async filePath => {
+          ensureStandardTarget();
+          const data = await fetchJson('/api/sync-standard-doc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              file_path: filePath,
+              model: currentStandardModel.value.trim(),
+              version: currentStandardVersion.value.trim()
+            })
+          });
+          await loadStandardLibrary();
+          currentStandardModel.value = data.model || currentStandardModel.value;
+          currentStandardVersion.value = data.version || currentStandardVersion.value;
+          await loadStandardDoc();
+          ElMessage.success(`标准文档已同步到 ${currentStandardModel.value} / ${currentStandardVersion.value}`);
+        };
+
+        const handleStandardDocUpload = async response => {
+          if (!response.success) {
+            ElMessage.error(response.error || '标准文档上传失败');
+            return;
+          }
+          const doc = { filename: response.filename, filepath: response.filepath, status: 'success' };
+          standardDocs.value.push(doc);
+          selectedStandardDoc.value = doc;
+          await syncStandardDoc(response.filepath);
+        };
+
+        const handleDiffDocAUpload = response => {
+          if (!response.success) {
+            ElMessage.error(response.error || '文档A上传失败');
+            return;
+          }
+          diffDocA.value = { filename: response.filename, filepath: response.filepath, status: 'success' };
+          originalDiffResult.value = null;
+          ElMessage.success('文档A上传成功');
+        };
+
+        const handleDiffDocBUpload = response => {
+          if (!response.success) {
+            ElMessage.error(response.error || '文档B上传失败');
+            return;
+          }
+          diffDocB.value = { filename: response.filename, filepath: response.filepath, status: 'success' };
+          originalDiffResult.value = null;
+          ElMessage.success('文档B上传成功');
+        };
+
+        const handleUploadError = () => ElMessage.error('上传失败，请检查文件或服务状态');
+        const submitNewDocUpload = () => newDocUploadRef.value && newDocUploadRef.value.submit();
+        const submitStandardDocUpload = () => standardDocUploadRef.value && standardDocUploadRef.value.submit();
+        const submitDiffDocAUpload = () => diffDocAUploadRef.value && diffDocAUploadRef.value.submit();
+        const submitDiffDocBUpload = () => diffDocBUploadRef.value && diffDocBUploadRef.value.submit();
+
+        const decryptNewDocFromSharedDir = async () => {
+          if (!newDocSharedPath.value.trim()) {
+            ElMessage.warning('请输入新需求文档共享路径');
+            return;
+          }
+          const data = await fetchJson('/api/decrypt-file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_path: newDocSharedPath.value.trim(), file_type: 'new' })
+          });
+          const doc = { filename: data.filename, filepath: newDocSharedPath.value.trim(), status: 'success' };
+          newDocs.value.push(doc);
+          selectedNewDoc.value = doc;
+          newDocSharedPath.value = '';
+          ElMessage.success('新需求文档已解密并加载');
+        };
+
+        const decryptStandardDocFromSharedDir = async () => {
+          if (!standardDocSharedPath.value.trim()) {
+            ElMessage.warning('请输入标准文档共享路径');
+            return;
+          }
+          const path = standardDocSharedPath.value.trim();
+          const data = await fetchJson('/api/decrypt-file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_path: path, file_type: 'standard' })
+          });
+          const doc = { filename: data.filename, filepath: path, status: 'success' };
+          standardDocs.value.push(doc);
+          selectedStandardDoc.value = doc;
+          standardDocSharedPath.value = '';
+          await syncStandardDoc(path);
+        };
+
+        const decryptDiffDocFromSharedDir = async side => {
+          const pathRef = side === 'A' ? diffDocASharedPath : diffDocBSharedPath;
+          const targetRef = side === 'A' ? diffDocA : diffDocB;
+          const path = pathRef.value.trim();
+          if (!path) {
+            ElMessage.warning(`请输入文档${side}共享路径`);
+            return;
+          }
+          const data = await fetchJson('/api/decrypt-file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_path: path, file_type: 'original_diff' })
+          });
+          targetRef.value = { filename: data.filename, filepath: data.filepath || path, status: 'success' };
+          pathRef.value = '';
+          originalDiffResult.value = null;
+          ElMessage.success(`文档${side}已解密并加载`);
+        };
+
+        const selectNewDoc = doc => {
+          selectedNewDoc.value = doc;
+          ElMessage.success(`已选择需求文档：${doc.filename}`);
+        };
+
+        const selectStandardDoc = doc => {
+          selectedStandardDoc.value = doc;
+          ElMessage.success(`已选择标准源文件：${doc.filename}`);
+        };
+
+        const saveParams = async () => {
+          await fetchJson('/api/params', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params.value)
+          });
+          ElMessage.success('参数保存成功');
+        };
+
+        const resetParams = async () => {
+          params.value = { similarity_threshold: 0.8, output_granularity: '细粒度', loyalty_to_original: 0.9 };
+          await saveParams();
+        };
+
+        const startCompare = async () => {
+          if (!selectedNewDoc.value) {
+            ElMessage.warning('请先选择新需求文档');
+            return;
+          }
+          ensureStandardTarget();
+          if (!standardDoc.value.length) {
+            ElMessage.warning('当前标准版本没有内容，请先同步标准文档');
+            return;
+          }
+          comparing.value = true;
+          annotatedDocDownload.value = '';
+          annotatedDocFilename.value = '';
+          try {
+            const data = await fetchJson('/api/compare', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                new_doc_path: selectedNewDoc.value.filepath,
+                standard_doc_path: selectedStandardDoc.value?.filepath || '',
+                standard_model: currentStandardModel.value.trim(),
+                standard_version: currentStandardVersion.value.trim(),
+                use_managed_standard: true,
+                params: params.value
+              })
+            });
+            comparisonResult.value = data.result || [];
+            annotatedDocDownload.value = data.annotated_docx_download || '';
+            annotatedDocFilename.value = data.annotated_docx_filename || '';
+            await loadHistory();
+            if (annotatedDocDownload.value) {
+              ElMessage.success(`文档比对完成，已生成标注文档：${annotatedDocFilename.value}`);
+            } else {
+              ElMessage.success('文档比对完成');
+            }
+          } catch (error) {
+            ElMessage.error(`文档比对失败：${error.message}`);
+          } finally {
+            comparing.value = false;
+          }
+        };
+
+        const downloadAnnotatedDoc = () => {
+          if (!annotatedDocDownload.value) {
+            ElMessage.warning('当前没有可下载的标注文档');
+            return;
+          }
+          const link = document.createElement('a');
+          link.href = '/' + String(annotatedDocDownload.value || '').replace(/^\/+/, '');
+          link.download = annotatedDocFilename.value || 'annotated.docx';
+          link.click();
+        };
+
+        const startOriginalDiff = async () => {
+          if (!diffDocA.value || !diffDocB.value) {
+            ElMessage.warning('请先上传文档A和文档B');
+            return;
+          }
+          originalDiffing.value = true;
+          try {
+            const data = await fetchJson('/api/original-diff', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                left_doc_path: diffDocA.value.filepath,
+                right_doc_path: diffDocB.value.filepath,
+                options: originalDiffOptions.value
+              })
+            });
+            originalDiffResult.value = data;
+            await loadHistory();
+            const summary = data.summary || {};
+            const changed = (summary.modified || 0) + (summary.added || 0) + (summary.deleted || 0);
+            ElMessage.success(changed ? `原文比对完成，发现 ${changed} 处差异` : '原文比对完成，未发现差异');
+          } catch (error) {
+            ElMessage.error(`原文比对失败：${error.message}`);
+          } finally {
+            originalDiffing.value = false;
+          }
+        };
+
+        const downloadOriginalDiff = format => {
+          const path = originalDiffResult.value?.download_exports?.[format];
+          if (!path) {
+            ElMessage.warning('当前没有可下载的报告');
+            return;
+          }
+          const link = document.createElement('a');
+          link.href = '/' + String(path || '').replace(/^\/+/, '');
+          link.download = originalDiffResult.value?.export_filenames?.[format] || `original_diff.${format}`;
+          link.click();
+        };
+
+        const exportResult = async format => {
+          if (!comparisonResult.value.length) {
+            ElMessage.warning('暂无可导出的比对结果');
+            return;
+          }
+          const data = await fetchJson('/api/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ result: comparisonResult.value, format, standard_reference: `${currentStandardModel.value} / ${currentStandardVersion.value}`, new_document: selectedNewDoc.value?.filepath || '' })
+          });
+          if (data.filepath) {
+            const link = document.createElement('a');
+            link.href = '/' + String(data.filepath || '').replace(/^\/+/, '');
+            link.download = data.filename;
+            link.click();
+          }
+          ElMessage.success('导出请求已生成');
+        };
+
+        const addStandardItem = () => {
+          standardDoc.value.push({ id: standardDoc.value.length + 1, content: '' });
+          standardDocUpdated.value = true;
+        };
+
+        const deleteSelectedItems = () => {
+          if (!selectedItems.value.length) {
+            ElMessage.warning('请先选择要删除的条目');
+            return;
+          }
+          const ids = new Set(selectedItems.value.map(item => item.id));
+          standardDoc.value = standardDoc.value.filter(item => !ids.has(item.id)).map((item, index) => ({ ...item, id: index + 1 }));
+          selectedItems.value = [];
+          standardDocUpdated.value = true;
+          ElMessage.success('选中条目已删除');
+        };
+
+        const saveStandardDoc = async () => {
+          ensureStandardTarget();
+          const items = standardDoc.value.map((item, index) => ({ id: index + 1, content: String(item.content || '').trim() }));
+          if (items.some(item => !item.content)) {
+            ElMessage.error('标准需求项内容不能为空');
+            return;
+          }
+          const data = await fetchJson('/api/standard-doc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: currentStandardModel.value.trim(),
+              version: currentStandardVersion.value.trim(),
+              source_file: standardDocMeta.value.source_file,
+              items
+            })
+          });
+          await loadStandardLibrary();
+          await loadStandardDoc();
+          ElMessage.success(`已保存到 ${data.model} / ${data.version}`);
+        };
+
+        const resetStandardDoc = async () => {
+          await loadStandardDoc();
+          ElMessage.success('已重新加载当前标准版本');
+        };
+
+        const handleSelectionChange = items => { selectedItems.value = items; };
+
+        const useStandardLibraryDoc = async row => {
+          await fetchJson('/api/standard-library/select', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: row.model, version: row.version })
+          });
+          currentStandardModel.value = row.model;
+          currentStandardVersion.value = row.version;
+          await loadStandardDoc();
+          ElMessage.success(`已切换到 ${row.model} / ${row.version}`);
+        };
+
+        onMounted(async () => {
+          try {
+            await Promise.all([loadStandardLibrary(), loadParams(), loadHistory()]);
+          } catch (error) {
+            ElMessage.error(`初始化失败：${error.message}`);
+          }
+        });
+
+        return {
+          activeTab,newDocs,standardDocs,selectedNewDoc,selectedStandardDoc,standardDoc,standardLibrary,
+          currentStandardModel,currentStandardVersion,standardDocMeta,params,comparing,comparisonResult,
+          annotatedDocDownload,annotatedDocFilename,
+          searchKeyword,filteredResult,standardDocUpdated,history,selectedItems,newDocSharedPath,
+          standardDocSharedPath,newDocUploadRef,standardDocUploadRef,diffDocAUploadRef,diffDocBUploadRef,
+          diffDocA,diffDocB,diffDocASharedPath,diffDocBSharedPath,originalDiffing,originalDiffResult,originalDiffSearch,originalDiffOptions,
+          filteredOriginalDiffs,handleNewDocUpload,handleStandardDocUpload,handleDiffDocAUpload,handleDiffDocBUpload,
+          handleUploadError,submitNewDocUpload,submitStandardDocUpload,decryptNewDocFromSharedDir,
+          submitDiffDocAUpload,submitDiffDocBUpload,decryptStandardDocFromSharedDir,decryptDiffDocFromSharedDir,selectNewDoc,selectStandardDoc,
+          loadStandardDoc,saveParams,resetParams,startCompare,downloadAnnotatedDoc,startOriginalDiff,downloadOriginalDiff,
+          exportResult,addStandardItem,deleteSelectedItems,saveStandardDoc,
+          resetStandardDoc,handleSelectionChange,useStandardLibraryDoc
+        };
+      }
+    }).use(ElementPlus).mount('#app');
+  </script>
+</body>
+</html>

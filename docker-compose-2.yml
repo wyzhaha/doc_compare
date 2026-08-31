@@ -1,0 +1,38 @@
+version: "10"
+
+services:
+  doc_compare:
+    image: 192.168.100.15:15000/repository/doc_compare:10
+    hostname: doc_compare
+    container_name: 'atw-doc-compare'
+    volumes:
+      - ./logs:/app/logs
+      - ./config:/app/config
+      - ./uploads:/app/uploads
+      - ./exports:/app/exports
+      - ./outputs:/app/outputs
+      - /mnt/shared/yst/fastgpt/httq:/mnt/shared/yst/fastgpt/httq
+    environment:
+      PYTHONUNBUFFERED: "1"
+      APP_DEBUG: "0"
+      LOG_FOLDER: "/app/logs"
+      ENABLE_UPLOAD_DECRYPT: "1"
+      DECRYPT_SHARED_UPLOAD_FOLDER: "/mnt/shared/yst/fastgpt/httq"
+      DECRYPT_SERVICE_VISIBLE_FOLDER: "/home/cutserve/shared/fastgpt/httq"
+      DECRYPT_API_URL: "http://192.168.100.15:8082/EstDecryptLockFile"
+    command: ["python", "-u", "app_new.py"]
+    ports:
+      - "15054:5000"
+    networks:
+      - platform-net
+    logging:
+      driver: "json-file"
+      options:
+      max-size: "200m"
+        max-file: "3"
+    restart: always
+
+networks:
+  platform-net:
+    external: true
+    name: platform-net

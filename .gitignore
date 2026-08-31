@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local configuration and editor state
+.env
+.env.*
+.vscode/
+.agents/
+.understand-anything/
+
+# Runtime data and generated reports
+uploads/
+exports/
+outputs/
+logs/
+history.json
+params.json
+standard_doc.json
+
+# Local backups and transient files
+bak/
+*.log
+*.tmp
+
+# Source documentation attachments are kept local
+docs/screenshots/
+docs/*.docx
+docs/*.pptx
